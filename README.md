@@ -34,6 +34,12 @@ numbers printed on an audio interface's back panel.
 `trim_db` is optional. `room` is only used by the editor; a panner reading the
 file can ignore it. Example layouts are in [`layouts/`](layouts).
 
+A subwoofer is marked `"role": "sub"` (its `xyz` is optional). It isn't panned:
+the panner's bass split becomes a crossover, the sub gets everything below it,
+and the other speakers lose that band. The editor draws subs as a pill and
+leaves them out of the gain preview. Presets include a 15-speaker half-sphere
+with a sub and a 20-speaker half-sphere.
+
 ## The panner
 
 For a source at `p` and speakers at `s_i`:

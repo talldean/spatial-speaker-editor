@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Speaker layout editor</title>
-<meta name="claude:search" content="A room-layout editor for a multi-speaker spatial audio rig. Drag speakers on a top-down floor plan and a front elevation, set output channels and trims, preview distance-based amplitude panning (DBAP) gains from a movable virtual source, and copy the layout as JSON. Looks like an engineering datasheet: cobalt title strip, white plan views with a metre grid.">
+<meta name="claude:search" content="A room-layout editor for a multi-speaker spatial audio rig. Drag speakers and subwoofers on a top-down floor plan and a front elevation, set output channels, roles and trims, preview distance-based amplitude panning (DBAP) gains from a movable virtual source, and copy the layout as JSON. Looks like an engineering datasheet: cobalt title strip, white plan views with a metre grid.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -47,7 +47,7 @@ th{text-align:start;font-size:13px;font-weight:500;color:var(--mute);padding:4px
 td{padding:3px 4px;vertical-align:middle}
 td input{min-height:36px;padding:4px 6px}
 tr.sel td{background:light-dark(#dbe4ff,#1c2754)}
-table{min-width:560px}td:first-child{min-width:10em}td.n{width:4.6em}td.c{width:4em}
+table{min-width:660px}td:first-child{min-width:10em}td.n{width:4.6em}td.c{width:4em}td.r{width:6.5em}
 .x{min-height:36px;padding:0 10px;color:var(--hot)}
 .gains{display:grid;gap:4px;margin-top:8px}
 .g{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.2em;gap:8px;align-items:center;font-size:13px}
@@ -75,6 +75,8 @@ code{font-size:13px}
     <button id="redo" class="ghost" title="Redo (Shift+Ctrl/⌘+Z)">Redo</button>
     <select id="preset" aria-label="Start from a preset" style="width:auto;min-height:44px">
       <option value="">Presets…</option>
+      <option value="hemi16">15 speakers + sub, half-sphere</option>
+      <option value="hemi20">20 speakers, half-sphere</option>
       <option value="cube8">8 speakers, cube</option>
       <option value="ring8">8 speakers, ring at ear height</option>
       <option value="quad">Quad</option>
@@ -111,7 +113,7 @@ code{font-size:13px}
       <div class="hd" style="margin-top:14px"><h2>Speakers</h2><button id="add" class="pri">Add speaker</button></div>
       <div class="scroll">
         <table>
-          <thead><tr><th>Name</th><th>Ch</th><th>x</th><th>y</th><th>z</th><th>Trim dB</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Role</th><th>Ch</th><th>x</th><th>y</th><th>z</th><th>Trim dB</th><th></th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
@@ -126,7 +128,7 @@ code{font-size:13px}
         <div><label for="sz">Source z (m)</label><input id="sz" type="number" step="0.1" min="0"></div>
       </div>
       <div id="gains" class="gains"></div>
-      <p class="note">Same maths as <code>dbap_gains</code> in spatial.py, including trims. Ring size on the plan is each speaker's gain.</p>
+      <p class="note">Same maths as <code>dbap_gains</code> in spatial.py, including trims. Ring size on the plan is each speaker's gain. A sub isn't panned: it gets everything below <code>--bass-split</code>, and the other speakers lose that band, so place it wherever the bass sounds smoothest.</p>
     </div>
   </section>
 </main>
@@ -160,7 +162,33 @@ const $ = id => document.getElementById(id);
 const r2 = v => Math.round(v * 100) / 100;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+// Half-sphere around a listener at the room's centre, ear height 1.2 m:
+// rings of [count, elevation degrees], plus speakers near the ceiling.
+function hemi(name, rings, top, chans, comment, sub) {
+  const W = 5, D = 5, H = 2.7, ear = 1.2, rad = 1.9, s = [];
+  let c = 0;
+  rings.forEach(([n, el], k) => {
+    const hr = rad * Math.cos(el * Math.PI / 180), z = Math.min(H - 0.1, ear + rad * Math.sin(el * Math.PI / 180));
+    for (let i = 0; i < n; i++) {
+      const a = (i + (k % 2) * 0.5) * 2 * Math.PI / n;
+      s.push({name:`${k ? 'mid' : 'ear'}-${i + 1}`, channel:chans[c++], xyz:[r2(W/2 + hr*Math.sin(a)), r2(D/2 - hr*Math.cos(a)), r2(z)]});
+    }
+  });
+  for (let i = 0; i < top; i++) {
+    const a = (i + 0.5) * 2 * Math.PI / top, hr = top > 1 ? 0.6 : 0;
+    s.push({name: top > 1 ? `top-${i + 1}` : 'top', channel:chans[c++], xyz:[r2(W/2 + hr*Math.sin(a)), r2(D/2 - hr*Math.cos(a)), H - 0.1]});
+  }
+  if (sub) s.push({name:'sub', role:'sub', channel:chans[c++], xyz:[0.5, 0.5, 0.3]});
+  return {name, comment, room:{size:[W, D, H]}, speakers:s};
+}
+
 const PRESETS = {
+  hemi16: () => hemi('15 speakers + sub, half-sphere', [[8, 0], [6, 45]], 1,
+    [1,2,3,4,5,6,7,8, 9,10,13,14,15,16, 17, 18],
+    'UMC1820 + ADA8200. Channels 11-12 (S/PDIF) left free, so every speaker is on an analog out. 1-8 line outs, 9-10 main outs, 13-18 ADA8200.', true),
+  hemi20: () => hemi('20 speakers, half-sphere', [[8, 0], [8, 45]], 4,
+    [1,2,3,4,5,6,7,8, 9,10,13,14,15,16,17,18, 19,20,11,12],
+    'UMC1820 + ADA8200 + an S/PDIF converter for 11-12. All 20 outputs are speakers: feed a subwoofer from one channel through its own crossover, and keep --bass-split on so every channel carries the bass.', false),
   cube8: () => {
     const W = 5, D = 4, H = 2.6, s = [];
     const corners = [['front-left',0.4,0.4],['front-right',4.6,0.4],['rear-right',4.6,3.6],['rear-left',0.4,3.6]];
@@ -199,8 +227,9 @@ const redo = () => { if (!future.length) return; past.push(clone(S)); S = future
 function fromLayout(d) {
   if (!d || !Array.isArray(d.speakers) || !d.speakers.length) throw new Error('No "speakers" array in that JSON.');
   const sp = d.speakers.map((s, i) => {
+    if (s.role === 'sub' && !Array.isArray(s.xyz)) s = {...s, xyz:[0.5, 0.5, 0.3]}; // a sub's position is optional
     if (!Array.isArray(s.xyz) || s.xyz.length !== 3 || s.xyz.some(v => typeof v !== 'number')) throw new Error(`Speaker ${i+1} needs "xyz": [x, y, z] in metres.`);
-    return {name:String(s.name ?? `speaker-${i+1}`), channel:Number(s.channel ?? i+1), xyz:s.xyz.map(Number), trim_db:Number(s.trim_db ?? 0)};
+    return {name:String(s.name ?? `speaker-${i+1}`), role:s.role === 'sub' ? 'sub' : 'main', channel:Number(s.channel ?? i+1), xyz:s.xyz.map(Number), trim_db:Number(s.trim_db ?? 0)};
   });
   let room = d.room?.size;
   if (!Array.isArray(room) || room.length !== 3) {
@@ -222,6 +251,7 @@ function toLayout() {
   o.room = {size:S.room.map(r2), note:'Room size for the layout editor; spatial.py ignores it.'};
   o.speakers = S.speakers.map(s => {
     const e = {name:s.name, channel:Math.round(s.channel), xyz:s.xyz.map(r2)};
+    if (s.role === 'sub') e.role = 'sub';
     if (s.trim_db) e.trim_db = r2(s.trim_db);
     return e;
   });
@@ -243,18 +273,26 @@ function problems() {
     s.xyz.forEach((v,k) => { if (v < 0 || v > S.room[k]) out.push(`${s.name}: ${'xyz'[k]} = ${r2(v)} is outside the room.`); });
   });
   Object.entries(seen).forEach(([ch, ns]) => { if (ns.length > 1 && ch >= 1) out.push(`Channel ${ch} is used twice (${ns.join(', ')}); spatial.py refuses that.`); });
+  if (!S.speakers.some(isMain)) out.push('Every speaker is a sub; at least one has to be panned.');
   const names = S.speakers.map(s => s.name);
   if (new Set(names).size !== names.length) out.push('Two speakers share a name. spatial.py allows it, but the meters will be hard to read.');
   return out;
 }
 
-// ---- DBAP, identical to spatial.py ----
+// ---- DBAP, identical to spatial.py; subs are not panned ----
+const isMain = s => s.role !== 'sub';
 function gains() {
   const p = S.src, b2 = S.blur * S.blur;
-  const g = S.speakers.map(s => (((s.xyz[0]-p[0])**2 + (s.xyz[1]-p[1])**2 + (s.xyz[2]-p[2])**2) + b2) ** (-S.roll / 2));
+  const g = S.speakers.map(s => isMain(s) ? (((s.xyz[0]-p[0])**2 + (s.xyz[1]-p[1])**2 + (s.xyz[2]-p[2])**2) + b2) ** (-S.roll / 2) : 0);
   const n = Math.sqrt(g.reduce((a, v) => a + v*v, 0)) || 1;
   return g.map((v, i) => v / n * 10 ** ((S.speakers[i].trim_db || 0) / 20));
 }
+// a speaker glyph: square for panned speakers, wide pill for a sub
+const glyph = (x, y, sp, on) => sp.role === 'sub'
+  ? `<rect x="${x-17}" y="${y-10}" width="34" height="20" rx="10" fill="${on ? 'var(--hot)' : 'var(--ink)'}" stroke="var(--bg)" stroke-width="2"/>`
+    + `<text x="${x}" y="${y+4}" text-anchor="middle" style="fill:var(--bg);font-size:10px;font-weight:600">SUB ${Math.round(sp.channel)}</text>`
+  : `<rect x="${x-9}" y="${y-9}" width="18" height="18" rx="4" fill="${on ? 'var(--hot)' : 'var(--cob)'}" stroke="var(--bg)" stroke-width="2"/>`
+    + `<text x="${x}" y="${y+4}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:600">${Math.round(sp.channel)}</text>`;
 
 // ---- drawing ----
 const PAD = 34;
@@ -284,10 +322,8 @@ function draw() {
     + `<text x="${px(0)+4}" y="${py(D)+16}">origin</text>`;
   S.speakers.forEach((sp, i) => {
     const x = px(sp.xyz[0]), y = py(sp.xyz[1]), rr = 10 + 26 * g[i] / gmax, on = i === sel;
-    s += `<circle cx="${x}" cy="${y}" r="${rr}" fill="var(--cobt)" opacity=".16"/>`
-      + `<g class="spk" data-i="${i}"><circle cx="${x}" cy="${y}" r="20" fill="transparent"/>`
-      + `<rect x="${x-9}" y="${y-9}" width="18" height="18" rx="4" fill="${on ? 'var(--hot)' : 'var(--cob)'}" stroke="var(--bg)" stroke-width="2"/>`
-      + `<text x="${x}" y="${y+4}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:600">${Math.round(sp.channel)}</text></g>`
+    if (isMain(sp)) s += `<circle cx="${x}" cy="${y}" r="${rr}" fill="var(--cobt)" opacity=".16"/>`;
+    s += `<g class="spk" data-i="${i}"><circle cx="${x}" cy="${y}" r="20" fill="transparent"/>${glyph(x, y, sp, on)}</g>`
       + `<text class="lbl" x="${x}" y="${y+24}" text-anchor="middle">${esc(sp.name)}</text>`;
   });
   const sx = px(S.src[0]), sy = py(S.src[1]);
@@ -303,15 +339,14 @@ function draw() {
   // draw rear speakers first so front ones sit on top
   S.speakers.map((sp, i) => [sp, i]).sort((a, b) => b[0].xyz[1] - a[0].xyz[1]).forEach(([sp, i]) => {
     const x = ex(sp.xyz[0]), y = ez(sp.xyz[2]), on = i === sel, depth = sp.xyz[1] / (D || 1);
-    e += `<g class="spk" data-i="${i}" opacity="${1 - 0.45*depth}"><circle cx="${x}" cy="${y}" r="18" fill="transparent"/>`
-      + `<rect x="${x-9}" y="${y-9}" width="18" height="18" rx="4" fill="${on ? 'var(--hot)' : 'var(--cob)'}" stroke="var(--bg)" stroke-width="2"/>`
-      + `<text x="${x}" y="${y+4}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:600">${Math.round(sp.channel)}</text></g>`;
+    e += `<g class="spk" data-i="${i}" opacity="${1 - 0.45*depth}"><circle cx="${x}" cy="${y}" r="18" fill="transparent"/>${glyph(x, y, sp, on)}</g>`;
   });
   const qx = ex(S.src[0]), qz = ez(S.src[2]);
   e += `<g class="spk" data-i="src"><circle cx="${qx}" cy="${qz}" r="18" fill="transparent"/><path d="M${qx} ${qz-10}L${qx+10} ${qz}L${qx} ${qz+10}L${qx-10} ${qz}Z" fill="var(--src)" stroke="var(--bg)" stroke-width="2"/></g>`;
   elev.innerHTML = e;
 
   $('gains').innerHTML = S.speakers.map((sp, i) => {
+    if (!isMain(sp)) return `<div class="g"><span>${esc(sp.name)}</span><div></div><b>bass</b></div>`;
     const db = 20 * Math.log10(Math.max(g[i], 1e-6));
     return `<div class="g"><span>${esc(sp.name)}</span><div><i style="width:${(100*g[i]/gmax).toFixed(1)}%"></i></div><b>${db.toFixed(1)} dB</b></div>`;
   }).join('');
@@ -321,6 +356,7 @@ function table() {
   const f = v => r2(v);
   $('rows').innerHTML = S.speakers.map((s, i) => `<tr class="${i === sel ? 'sel' : ''}" data-i="${i}">
     <td><input id="nm${i}" data-k="name" value="${esc(s.name)}" aria-label="Name"></td>
+    <td class="r"><select id="ro${i}" data-k="role" aria-label="Role"><option value="main"${isMain(s) ? ' selected' : ''}>Speaker</option><option value="sub"${isMain(s) ? '' : ' selected'}>Sub</option></select></td>
     <td class="c"><input id="ch${i}" data-k="channel" type="number" min="1" step="1" value="${Math.round(s.channel)}" aria-label="Channel"></td>
     <td class="n"><input id="x${i}" data-k="0" type="number" step="0.05" value="${f(s.xyz[0])}" aria-label="x"></td>
     <td class="n"><input id="y${i}" data-k="1" type="number" step="0.05" value="${f(s.xyz[1])}" aria-label="y"></td>
@@ -333,7 +369,7 @@ function validate() {
   const p = problems();
   $('valid').innerHTML = p.length
     ? `<div class="msg err">${p.map(esc).join('<br>')}</div>`
-    : `<div class="msg ok">${S.speakers.length} speakers, channels ${[...S.speakers].map(s => Math.round(s.channel)).sort((a,b)=>a-b).join(', ')}. Ready for spatial.py.</div>`;
+    : `<div class="msg ok">${S.speakers.filter(isMain).length} speakers${S.speakers.some(s => !isMain(s)) ? ' + ' + S.speakers.filter(s => !isMain(s)).length + ' sub' : ''}, channels ${[...S.speakers].map(s => Math.round(s.channel)).sort((a,b)=>a-b).join(', ')}. Ready for spatial.py.</div>`;
 }
 
 function render() {
@@ -389,11 +425,12 @@ let editing = false;
 $('rows').addEventListener('focusin', ev => {
   const tr = ev.target.closest('tr'); if (!tr) return;
   if (+tr.dataset.i !== sel) { sel = +tr.dataset.i; document.querySelectorAll('#rows tr').forEach(r => r.classList.toggle('sel', +r.dataset.i === sel)); draw(); }
-  if (!editing && ev.target.matches('input')) { checkpoint(); editing = true; }
+  if (!editing && ev.target.matches('input,select')) { checkpoint(); editing = true; }
 });
 $('rows').addEventListener('focusout', () => { editing = false; });
 $('rows').addEventListener('input', ev => {
   const t = ev.target, i = +t.closest('tr').dataset.i, k = t.dataset.k, sp = S.speakers[i];
+  if (k === 'role') { sp.role = t.value; render(); return; }
   if (k === 'name') sp.name = t.value;
   else if (k === 'channel') sp.channel = parseInt(t.value) || 0;
   else if (k === 'trim_db') sp.trim_db = parseFloat(t.value) || 0;
