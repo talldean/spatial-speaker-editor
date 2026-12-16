@@ -1,0 +1,15 @@
+{
+  "name": "UMC1820 -- 8 speakers, cube",
+  "comment": "Placeholder geometry for a 5.0 x 4.0 x 2.6 m room: four speakers at ear height, four high, inset 0.4 m from the walls. Origin is a floor corner, +z is up. Measure your own room and replace the numbers -- rough is fine, but the relative layout has to be right or the motion will not match what you hear. Run --check first to confirm which jack drives which speaker.",
+  "speakers": [
+    { "name": "low-front-left",   "channel": 1, "xyz": [0.4, 0.4, 1.2] },
+    { "name": "low-front-right",  "channel": 2, "xyz": [4.6, 0.4, 1.2] },
+    { "name": "low-rear-right",   "channel": 3, "xyz": [4.6, 3.6, 1.2] },
+    { "name": "low-rear-left",    "channel": 4, "xyz": [0.4, 3.6, 1.2] },
+
+    { "name": "high-front-left",  "channel": 5, "xyz": [0.4, 0.4, 2.3] },
+    { "name": "high-front-right", "channel": 6, "xyz": [4.6, 0.4, 2.3] },
+    { "name": "high-rear-right",  "channel": 7, "xyz": [4.6, 3.6, 2.3] },
+    { "name": "high-rear-left",   "channel": 8, "xyz": [0.4, 3.6, 2.3] }
+  ]
+}

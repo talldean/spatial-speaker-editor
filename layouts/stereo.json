@@ -1,0 +1,8 @@
+{
+  "name": "laptop stereo (development)",
+  "comment": "Two speakers can only render left-right motion: a source moving in y or z changes both distances equally, so the gains stay balanced and the image sits still. That is correct behaviour, not a bug. Use it to verify the engine runs, then move to a real rig.",
+  "speakers": [
+    { "name": "left",  "channel": 1, "xyz": [-0.15, 0.0, 0.0] },
+    { "name": "right", "channel": 2, "xyz": [ 0.15, 0.0, 0.0] }
+  ]
+}

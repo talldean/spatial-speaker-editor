@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speaker layout editor</title>
+<meta name="claude:search" content="A room-layout editor for a multi-speaker spatial audio rig. Drag speakers on a top-down floor plan and a front elevation, set output channels and trims, preview distance-based amplitude panning (DBAP) gains from a movable virtual source, and copy the layout as JSON. Looks like an engineering datasheet: cobalt title strip, white plan views with a metre grid.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e8ecf8);--mute:light-dark(#5a6178,#9aa3bd);--zone:light-dark(#eef2ff,#131a30);--line:light-dark(#d5dcf2,#26304f);--grid:light-dark(#e3e8f8,#1a2240);--cob:#1240e0;--cobt:light-dark(#1240e0,#7c9bff);--hot:#e0342a;--src:#ff9f1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4vw,40px)}
+h2{font-size:18px;margin-bottom:10px}
+header{background:var(--cob);color:#fff;padding:18px max(3vw,16px);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+header p{margin:4px 0 0;color:#dbe4ff;font-size:15px;max-width:62ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+header button,header .btn{background:#fff;color:var(--cob);border-color:#fff}
+header button.ghost{background:transparent;color:#fff;border-color:#9db2ff}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--src);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
+input,select,textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:40px;width:100%}
+textarea{font:13px/1.45 ui-monospace,Menlo,monospace;min-height:220px;resize:vertical}
+label{font-size:13px;color:var(--mute);display:block}
+main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;padding:20px max(3vw,16px);max-width:1400px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--zone);border-radius:12px;padding:14px}
+.views{display:grid;gap:14px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.hd span{font-size:13px;color:var(--mute)}
+svg{display:block;width:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+svg text{font:12px Inter,sans-serif;fill:var(--mute)}
+svg .lbl{fill:var(--ink);font-weight:600;font-size:12px}
+svg .spk{cursor:grab}
+.room{fill:var(--bg);stroke:var(--ink);stroke-width:2}
+.gl{stroke:var(--grid);stroke-width:1}
+.dims{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:start;font-size:13px;font-weight:500;color:var(--mute);padding:4px}
+td{padding:3px 4px;vertical-align:middle}
+td input{min-height:36px;padding:4px 6px}
+tr.sel td{background:light-dark(#dbe4ff,#1c2754)}
+table{min-width:560px}td:first-child{min-width:10em}td.n{width:4.6em}td.c{width:4em}
+.x{min-height:36px;padding:0 10px;color:var(--hot)}
+.gains{display:grid;gap:4px;margin-top:8px}
+.g{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.2em;gap:8px;align-items:center;font-size:13px}
+.g div{height:12px;background:var(--bg);border-radius:3px;overflow:hidden}
+.g i{display:block;height:100%;background:var(--cobt)}
+.g b{font-weight:500;text-align:end;font-variant-numeric:tabular-nums}
+.ctl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.msg{font-size:14px;margin:8px 0 0;padding:8px 10px;border-radius:6px}
+.err{background:light-dark(#ffe3e0,#3a1412);color:light-dark(#8a1b14,#ffb4ab)}
+.ok{background:light-dark(#e3f6e8,#10291a);color:light-dark(#145c2c,#9fe2b4)}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+dialog{border:0;border-radius:12px;padding:18px;width:min(640px,94vw);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0008}
+code{font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Speaker layout editor</h1>
+    <p>Drag speakers on the plan and the elevation, then copy the JSON into <code>layouts/</code> for <code>spatial.py --layout</code>.</p>
+  </div>
+  <div class="bar">
+    <button id="undo" class="ghost" title="Undo (Ctrl/⌘+Z)">Undo</button>
+    <button id="redo" class="ghost" title="Redo (Shift+Ctrl/⌘+Z)">Redo</button>
+    <select id="preset" aria-label="Start from a preset" style="width:auto;min-height:44px">
+      <option value="">Presets…</option>
+      <option value="cube8">8 speakers, cube</option>
+      <option value="ring8">8 speakers, ring at ear height</option>
+      <option value="quad">Quad</option>
+      <option value="stereo">Laptop stereo</option>
+    </select>
+    <button id="openImport">Import JSON</button>
+    <button id="openExport" class="btn">Export JSON</button>
+  </div>
+</header>
+
+<main>
+  <section class="views">
+    <div class="panel">
+      <div class="hd"><h2>Plan, from above</h2><span>Front wall at top. x across, y into the room. Drag a speaker, or the orange source.</span></div>
+      <svg id="plan" aria-label="Top-down floor plan"></svg>
+    </div>
+    <div class="panel">
+      <div class="hd"><h2>Front elevation</h2><span>Looking at the front wall. Drag to set height (z).</span></div>
+      <svg id="elev" aria-label="Front elevation"></svg>
+    </div>
+  </section>
+
+  <section class="views">
+    <div class="panel">
+      <h2>Room and layout</h2>
+      <div class="dims">
+        <div><label for="rw">Width x (m)</label><input id="rw" type="number" step="0.1" min="0.5"></div>
+        <div><label for="rd">Depth y (m)</label><input id="rd" type="number" step="0.1" min="0.5"></div>
+        <div><label for="rh">Height z (m)</label><input id="rh" type="number" step="0.1" min="0.5"></div>
+        <div><label for="snap">Snap (m)</label><select id="snap"><option value="0">Off</option><option value="0.05">0.05</option><option value="0.1">0.1</option><option value="0.25">0.25</option></select></div>
+      </div>
+      <label for="lname">Layout name</label>
+      <input id="lname" type="text">
+      <div class="hd" style="margin-top:14px"><h2>Speakers</h2><button id="add" class="pri">Add speaker</button></div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Name</th><th>Ch</th><th>x</th><th>y</th><th>z</th><th>Trim dB</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="valid"></div>
+    </div>
+
+    <div class="panel">
+      <h2>DBAP preview</h2>
+      <div class="ctl">
+        <div><label for="roll">Rolloff</label><input id="roll" type="number" step="0.5" min="0.5" value="2"></div>
+        <div><label for="blur">Blur (m)</label><input id="blur" type="number" step="0.05" min="0" value="0.4"></div>
+        <div><label for="sz">Source z (m)</label><input id="sz" type="number" step="0.1" min="0"></div>
+      </div>
+      <div id="gains" class="gains"></div>
+      <p class="note">Same maths as <code>dbap_gains</code> in spatial.py, including trims. Ring size on the plan is each speaker's gain.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlgExport">
+  <div class="hd"><h2>Layout JSON</h2><span id="expName"></span></div>
+  <textarea id="expText" readonly aria-label="Layout JSON"></textarea>
+  <div class="bar" style="margin-top:10px">
+    <button id="copy" class="pri">Copy</button>
+    <button id="dl" hidden>Download .json</button>
+    <button id="closeExp">Close</button>
+  </div>
+  <p id="copyMsg" class="note">Save it as <code>layouts/your-room.json</code>.</p>
+</dialog>
+
+<dialog id="dlgImport">
+  <h2>Import a layout</h2>
+  <p class="note">Paste a layout file, or choose one. The room size comes from its <code>room</code> field, or from the speakers if it has none.</p>
+  <textarea id="impText" aria-label="Paste layout JSON"></textarea>
+  <input id="impFile" type="file" accept=".json,application/json" style="margin-top:8px">
+  <div id="impMsg"></div>
+  <div class="bar" style="margin-top:10px">
+    <button id="doImport" class="pri">Import</button>
+    <button id="closeImp">Close</button>
+  </div>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const r2 = v => Math.round(v * 100) / 100;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const PRESETS = {
+  cube8: () => {
+    const W = 5, D = 4, H = 2.6, s = [];
+    const corners = [['front-left',0.4,0.4],['front-right',4.6,0.4],['rear-right',4.6,3.6],['rear-left',0.4,3.6]];
+    [['low',1.2],['high',2.3]].forEach(([lv,z],k) => corners.forEach(([n,x,y],i) => s.push({name:`${lv}-${n}`,channel:k*4+i+1,xyz:[x,y,z]})));
+    return {name:'UMC1820 -- 8 speakers, cube', room:{size:[W,D,H]}, speakers:s};
+  },
+  ring8: () => {
+    const W = 5, D = 5, H = 2.6, rad = 2.1, s = [];
+    const names = ['front','front-right','right','rear-right','rear','rear-left','left','front-left'];
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      s.push({name:names[i], channel:i+1, xyz:[r2(W/2 + rad*Math.sin(a)), r2(D/2 - rad*Math.cos(a)), 1.2]});
+    }
+    return {name:'8 speakers, ring at ear height', room:{size:[W,D,H]}, speakers:s};
+  },
+  quad: () => ({name:'quad', room:{size:[4,4,2.5]}, speakers:[
+    {name:'front-left',channel:1,xyz:[0.5,0.5,1.2]},{name:'front-right',channel:2,xyz:[3.5,0.5,1.2]},
+    {name:'rear-left',channel:3,xyz:[0.5,3.5,1.2]},{name:'rear-right',channel:4,xyz:[3.5,3.5,1.2]}]}),
+  stereo: () => ({name:'laptop stereo (development)', room:{size:[1,0.6,0.6]}, speakers:[
+    {name:'left',channel:1,xyz:[0.35,0.3,0.1]},{name:'right',channel:2,xyz:[0.65,0.3,0.1]}]}),
+};
+
+// ---- state ----
+let S, sel = 0, past = [], future = [];
+const fresh = () => {
+  const p = PRESETS.cube8();
+  return {name:p.name, comment:'', room:p.room.size, speakers:p.speakers.map(s => ({...s, trim_db:0})), src:[2.5,2,1.2], roll:2, blur:0.4, snap:0.1};
+};
+const clone = o => JSON.parse(JSON.stringify(o));
+const save = () => { try { localStorage.setItem('dbap-layout-v1', JSON.stringify(S)); } catch {} };
+const checkpoint = () => { past.push(clone(S)); if (past.length > 200) past.shift(); future = []; syncUndo(); };
+const syncUndo = () => { $('undo').disabled = !past.length; $('redo').disabled = !future.length; };
+const undo = () => { if (!past.length) return; future.push(clone(S)); S = past.pop(); render(); };
+const redo = () => { if (!future.length) return; past.push(clone(S)); S = future.pop(); render(); };
+
+function fromLayout(d) {
+  if (!d || !Array.isArray(d.speakers) || !d.speakers.length) throw new Error('No "speakers" array in that JSON.');
+  const sp = d.speakers.map((s, i) => {
+    if (!Array.isArray(s.xyz) || s.xyz.length !== 3 || s.xyz.some(v => typeof v !== 'number')) throw new Error(`Speaker ${i+1} needs "xyz": [x, y, z] in metres.`);
+    return {name:String(s.name ?? `speaker-${i+1}`), channel:Number(s.channel ?? i+1), xyz:s.xyz.map(Number), trim_db:Number(s.trim_db ?? 0)};
+  });
+  let room = d.room?.size;
+  if (!Array.isArray(room) || room.length !== 3) {
+    room = [0,1,2].map(k => r2(Math.max(1, Math.max(...sp.map(s => s.xyz[k])) + 0.4)));
+    const lo = [0,1,2].map(k => Math.min(...sp.map(s => s.xyz[k])));
+    if (lo.some(v => v < 0)) { // shift so the origin is a floor corner
+      const off = lo.map(v => v < 0 ? -v + 0.4 : 0);
+      sp.forEach(s => s.xyz = s.xyz.map((v,k) => r2(v + off[k])));
+      room = room.map((v,k) => r2(v + off[k]));
+    }
+  }
+  const c = room.map(v => v / 2);
+  return {...S, name:String(d.name ?? 'layout'), comment:String(d.comment ?? ''), room:room.map(Number), speakers:sp, src:[c[0], c[1], Math.min(1.2, room[2])]};
+}
+
+function toLayout() {
+  const o = {name:S.name || 'layout'};
+  if (S.comment) o.comment = S.comment;
+  o.room = {size:S.room.map(r2), note:'Room size for the layout editor; spatial.py ignores it.'};
+  o.speakers = S.speakers.map(s => {
+    const e = {name:s.name, channel:Math.round(s.channel), xyz:s.xyz.map(r2)};
+    if (s.trim_db) e.trim_db = r2(s.trim_db);
+    return e;
+  });
+  // one speaker per line, like the files in layouts/
+  const head = JSON.stringify({...o, speakers:'@@'}, null, 2);
+  const lines = o.speakers.map(s => '    ' + JSON.stringify(s).replace(/,"/g, ', "').replace(/":/g, '": ').replace(/^\{/, '{ ').replace(/\}$/, ' }').replace(/,(?=-?\d)/g, ', '));
+  return head.replace(/"size": \[[^\]]*\]/, '"size": ' + JSON.stringify(o.room.size).replace(/,/g, ', '))
+    .replace('"@@"', '[\n' + lines.join(',\n') + '\n  ]');
+}
+
+function problems() {
+  const out = [], seen = {};
+  S.speakers.forEach((s, i) => {
+    const ch = Math.round(s.channel);
+    if (!(ch >= 1)) out.push(`${s.name || 'Speaker '+(i+1)}: channels are 1-based, so it needs 1 or more.`);
+    (seen[ch] ??= []).push(s.name || i+1);
+    if (ch > 20) out.push(`${s.name}: channel ${ch} is past the UMC1820's 20 outputs.`);
+    if (!s.name.trim()) out.push(`Speaker ${i+1} has no name.`);
+    s.xyz.forEach((v,k) => { if (v < 0 || v > S.room[k]) out.push(`${s.name}: ${'xyz'[k]} = ${r2(v)} is outside the room.`); });
+  });
+  Object.entries(seen).forEach(([ch, ns]) => { if (ns.length > 1 && ch >= 1) out.push(`Channel ${ch} is used twice (${ns.join(', ')}); spatial.py refuses that.`); });
+  const names = S.speakers.map(s => s.name);
+  if (new Set(names).size !== names.length) out.push('Two speakers share a name. spatial.py allows it, but the meters will be hard to read.');
+  return out;
+}
+
+// ---- DBAP, identical to spatial.py ----
+function gains() {
+  const p = S.src, b2 = S.blur * S.blur;
+  const g = S.speakers.map(s => (((s.xyz[0]-p[0])**2 + (s.xyz[1]-p[1])**2 + (s.xyz[2]-p[2])**2) + b2) ** (-S.roll / 2));
+  const n = Math.sqrt(g.reduce((a, v) => a + v*v, 0)) || 1;
+  return g.map((v, i) => v / n * 10 ** ((S.speakers[i].trim_db || 0) / 20));
+}
+
+// ---- drawing ----
+const PAD = 34;
+function frame(svg, w, h) {
+  const cw = svg.clientWidth || 600;
+  const sc = Math.min((cw - 2*PAD) / w, (window.innerHeight * 0.55) / h);
+  svg.setAttribute('viewBox', `0 0 ${cw} ${h*sc + 2*PAD}`);
+  svg.style.height = (h*sc + 2*PAD) + 'px';
+  return {sc, ox:(cw - w*sc) / 2, oy:PAD};
+}
+function grid(f, w, h) {
+  let s = '';
+  for (let x = 0; x <= w + 1e-6; x += 0.5) s += `<line class="gl" x1="${f.ox+x*f.sc}" y1="${f.oy}" x2="${f.ox+x*f.sc}" y2="${f.oy+h*f.sc}"/>`;
+  for (let y = 0; y <= h + 1e-6; y += 0.5) s += `<line class="gl" x1="${f.ox}" y1="${f.oy+y*f.sc}" x2="${f.ox+w*f.sc}" y2="${f.oy+y*f.sc}"/>`;
+  return s;
+}
+let FP, FE;
+function draw() {
+  const [W, D, H] = S.room, g = gains(), gmax = Math.max(...g, 1e-9);
+  const plan = $('plan'), elev = $('elev');
+  FP = frame(plan, W, D);
+  const px = x => FP.ox + x*FP.sc, py = y => FP.oy + y*FP.sc;
+  let s = `<rect class="room" x="${px(0)}" y="${py(0)}" width="${W*FP.sc}" height="${D*FP.sc}"/>` + grid(FP, W, D)
+    + `<rect class="room" fill="none" x="${px(0)}" y="${py(0)}" width="${W*FP.sc}" height="${D*FP.sc}" style="fill:none"/>`
+    + `<text x="${px(W/2)}" y="${py(0)-10}" text-anchor="middle">front wall · ${W} m</text>`
+    + `<text x="${px(0)-8}" y="${py(D/2)}" text-anchor="middle" transform="rotate(-90 ${px(0)-8} ${py(D/2)})">${D} m</text>`
+    + `<text x="${px(0)+4}" y="${py(D)+16}">origin</text>`;
+  S.speakers.forEach((sp, i) => {
+    const x = px(sp.xyz[0]), y = py(sp.xyz[1]), rr = 10 + 26 * g[i] / gmax, on = i === sel;
+    s += `<circle cx="${x}" cy="${y}" r="${rr}" fill="var(--cobt)" opacity=".16"/>`
+      + `<g class="spk" data-i="${i}"><circle cx="${x}" cy="${y}" r="20" fill="transparent"/>`
+      + `<rect x="${x-9}" y="${y-9}" width="18" height="18" rx="4" fill="${on ? 'var(--hot)' : 'var(--cob)'}" stroke="var(--bg)" stroke-width="2"/>`
+      + `<text x="${x}" y="${y+4}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:600">${Math.round(sp.channel)}</text></g>`
+      + `<text class="lbl" x="${x}" y="${y+24}" text-anchor="middle">${esc(sp.name)}</text>`;
+  });
+  const sx = px(S.src[0]), sy = py(S.src[1]);
+  s += `<g class="spk" data-i="src"><circle cx="${sx}" cy="${sy}" r="20" fill="transparent"/><path d="M${sx} ${sy-11}L${sx+11} ${sy}L${sx} ${sy+11}L${sx-11} ${sy}Z" fill="var(--src)" stroke="var(--bg)" stroke-width="2"/></g>`;
+  plan.innerHTML = s;
+
+  FE = frame(elev, W, H);
+  const ex = x => FE.ox + x*FE.sc, ez = z => FE.oy + (H - z)*FE.sc;
+  let e = `<rect class="room" x="${ex(0)}" y="${ez(H)}" width="${W*FE.sc}" height="${H*FE.sc}"/>` + grid(FE, W, H)
+    + `<rect x="${ex(0)}" y="${ez(H)}" width="${W*FE.sc}" height="${H*FE.sc}" style="fill:none;stroke:var(--ink);stroke-width:2"/>`
+    + `<text x="${ex(W/2)}" y="${ez(0)+18}" text-anchor="middle">floor · ${W} m</text>`
+    + `<text x="${ex(0)-8}" y="${ez(H/2)}" text-anchor="middle" transform="rotate(-90 ${ex(0)-8} ${ez(H/2)})">${H} m</text>`;
+  // draw rear speakers first so front ones sit on top
+  S.speakers.map((sp, i) => [sp, i]).sort((a, b) => b[0].xyz[1] - a[0].xyz[1]).forEach(([sp, i]) => {
+    const x = ex(sp.xyz[0]), y = ez(sp.xyz[2]), on = i === sel, depth = sp.xyz[1] / (D || 1);
+    e += `<g class="spk" data-i="${i}" opacity="${1 - 0.45*depth}"><circle cx="${x}" cy="${y}" r="18" fill="transparent"/>`
+      + `<rect x="${x-9}" y="${y-9}" width="18" height="18" rx="4" fill="${on ? 'var(--hot)' : 'var(--cob)'}" stroke="var(--bg)" stroke-width="2"/>`
+      + `<text x="${x}" y="${y+4}" text-anchor="middle" style="fill:#fff;font-size:11px;font-weight:600">${Math.round(sp.channel)}</text></g>`;
+  });
+  const qx = ex(S.src[0]), qz = ez(S.src[2]);
+  e += `<g class="spk" data-i="src"><circle cx="${qx}" cy="${qz}" r="18" fill="transparent"/><path d="M${qx} ${qz-10}L${qx+10} ${qz}L${qx} ${qz+10}L${qx-10} ${qz}Z" fill="var(--src)" stroke="var(--bg)" stroke-width="2"/></g>`;
+  elev.innerHTML = e;
+
+  $('gains').innerHTML = S.speakers.map((sp, i) => {
+    const db = 20 * Math.log10(Math.max(g[i], 1e-6));
+    return `<div class="g"><span>${esc(sp.name)}</span><div><i style="width:${(100*g[i]/gmax).toFixed(1)}%"></i></div><b>${db.toFixed(1)} dB</b></div>`;
+  }).join('');
+}
+
+function table() {
+  const f = v => r2(v);
+  $('rows').innerHTML = S.speakers.map((s, i) => `<tr class="${i === sel ? 'sel' : ''}" data-i="${i}">
+    <td><input id="nm${i}" data-k="name" value="${esc(s.name)}" aria-label="Name"></td>
+    <td class="c"><input id="ch${i}" data-k="channel" type="number" min="1" step="1" value="${Math.round(s.channel)}" aria-label="Channel"></td>
+    <td class="n"><input id="x${i}" data-k="0" type="number" step="0.05" value="${f(s.xyz[0])}" aria-label="x"></td>
+    <td class="n"><input id="y${i}" data-k="1" type="number" step="0.05" value="${f(s.xyz[1])}" aria-label="y"></td>
+    <td class="n"><input id="z${i}" data-k="2" type="number" step="0.05" value="${f(s.xyz[2])}" aria-label="z"></td>
+    <td class="n"><input id="t${i}" data-k="trim_db" type="number" step="0.5" value="${f(s.trim_db || 0)}" aria-label="Trim dB"></td>
+    <td><button class="x" data-del="${i}" aria-label="Remove ${esc(s.name)}">✕</button></td></tr>`).join('');
+}
+
+function validate() {
+  const p = problems();
+  $('valid').innerHTML = p.length
+    ? `<div class="msg err">${p.map(esc).join('<br>')}</div>`
+    : `<div class="msg ok">${S.speakers.length} speakers, channels ${[...S.speakers].map(s => Math.round(s.channel)).sort((a,b)=>a-b).join(', ')}. Ready for spatial.py.</div>`;
+}
+
+function render() {
+  if (sel >= S.speakers.length) sel = S.speakers.length - 1;
+  $('rw').value = S.room[0]; $('rd').value = S.room[1]; $('rh').value = S.room[2];
+  $('snap').value = String(S.snap); $('lname').value = S.name;
+  $('roll').value = S.roll; $('blur').value = S.blur; $('sz').value = r2(S.src[2]);
+  table(); draw(); validate(); syncUndo(); save();
+}
+const light = () => { draw(); validate(); save(); };
+
+// ---- dragging ----
+const snapv = v => S.snap ? Math.round(v / S.snap) * S.snap : v;
+const clamp = (v, k) => Math.max(0, Math.min(S.room[k], v));
+let drag = null;
+function startDrag(ev, view) {
+  const g = ev.target.closest('.spk'); if (!g) return;
+  ev.preventDefault();
+  checkpoint();
+  const i = g.dataset.i === 'src' ? 'src' : +g.dataset.i;
+  if (i !== 'src' && i !== sel) { sel = i; table(); }
+  drag = {i, view, id:ev.pointerId};
+  ev.currentTarget.setPointerCapture(ev.pointerId);
+}
+function moveDrag(ev) {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const svg = ev.currentTarget, pt = svg.createSVGPoint();
+  pt.x = ev.clientX; pt.y = ev.clientY;
+  const m = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const tgt = drag.i === 'src' ? S.src : S.speakers[drag.i].xyz;
+  if (drag.view === 'plan') {
+    tgt[0] = clamp(snapv((m.x - FP.ox) / FP.sc), 0);
+    tgt[1] = clamp(snapv((m.y - FP.oy) / FP.sc), 1);
+  } else {
+    tgt[0] = clamp(snapv((m.x - FE.ox) / FE.sc), 0);
+    tgt[2] = clamp(snapv(S.room[2] - (m.y - FE.oy) / FE.sc), 2);
+  }
+  if (drag.i !== 'src') ['x','y','z'].forEach((a, k) => { const el = $(a + drag.i); if (el) el.value = r2(tgt[k]); });
+  else $('sz').value = r2(S.src[2]);
+  light();
+}
+const endDrag = () => { if (drag) { drag = null; render(); } };
+for (const [id, view] of [['plan','plan'],['elev','elev']]) {
+  const el = $(id);
+  el.addEventListener('pointerdown', ev => startDrag(ev, view));
+  el.addEventListener('pointermove', moveDrag);
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', endDrag);
+}
+
+// ---- table edits ----
+let editing = false;
+$('rows').addEventListener('focusin', ev => {
+  const tr = ev.target.closest('tr'); if (!tr) return;
+  if (+tr.dataset.i !== sel) { sel = +tr.dataset.i; document.querySelectorAll('#rows tr').forEach(r => r.classList.toggle('sel', +r.dataset.i === sel)); draw(); }
+  if (!editing && ev.target.matches('input')) { checkpoint(); editing = true; }
+});
+$('rows').addEventListener('focusout', () => { editing = false; });
+$('rows').addEventListener('input', ev => {
+  const t = ev.target, i = +t.closest('tr').dataset.i, k = t.dataset.k, sp = S.speakers[i];
+  if (k === 'name') sp.name = t.value;
+  else if (k === 'channel') sp.channel = parseInt(t.value) || 0;
+  else if (k === 'trim_db') sp.trim_db = parseFloat(t.value) || 0;
+  else { const v = parseFloat(t.value); if (!isNaN(v)) sp.xyz[+k] = v; }
+  light();
+});
+$('rows').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-del]'); if (!b) return;
+  if (S.speakers.length <= 1) return;
+  checkpoint(); S.speakers.splice(+b.dataset.del, 1); render();
+});
+$('add').addEventListener('click', () => {
+  checkpoint();
+  const used = new Set(S.speakers.map(s => Math.round(s.channel)));
+  let ch = 1; while (used.has(ch)) ch++;
+  S.speakers.push({name:`speaker-${ch}`, channel:ch, xyz:[r2(S.room[0]/2), r2(S.room[1]/2), Math.min(1.2, S.room[2])], trim_db:0});
+  sel = S.speakers.length - 1; render();
+  $('nm' + sel)?.focus(); $('nm' + sel)?.select();
+});
+
+// ---- room + preview controls ----
+const num = (id, fn) => {
+  $(id).addEventListener('focus', () => checkpoint());
+  $(id).addEventListener('input', () => { const v = parseFloat($(id).value); if (!isNaN(v)) { fn(v); light(); } });
+  $(id).addEventListener('change', render);
+};
+num('rw', v => S.room[0] = Math.max(0.5, v));
+num('rd', v => S.room[1] = Math.max(0.5, v));
+num('rh', v => S.room[2] = Math.max(0.5, v));
+num('roll', v => S.roll = Math.max(0.1, v));
+num('blur', v => S.blur = Math.max(0, v));
+num('sz', v => S.src[2] = Math.max(0, Math.min(S.room[2], v)));
+$('snap').addEventListener('change', () => { S.snap = parseFloat($('snap').value); save(); });
+$('lname').addEventListener('focus', checkpoint);
+$('lname').addEventListener('input', () => { S.name = $('lname').value; save(); });
+$('preset').addEventListener('change', () => {
+  const k = $('preset').value; if (!k) return;
+  checkpoint(); S = fromLayout(PRESETS[k]()); sel = 0; $('preset').value = ''; render();
+});
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+addEventListener('keydown', ev => {
+  if (!(ev.metaKey || ev.ctrlKey) || ev.key.toLowerCase() !== 'z') return;
+  if (ev.target.matches('input,textarea')) return;
+  ev.preventDefault(); ev.shiftKey ? redo() : undo();
+});
+
+// ---- export / import ----
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+$('dl').hidden = framed;
+const slug = () => (S.name || 'layout').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
+$('openExport').addEventListener('click', () => {
+  $('expText').value = toLayout();
+  $('expName').textContent = slug() + '.json';
+  const p = problems();
+  $('copyMsg').textContent = p.length ? `Heads up: ${p.length} problem${p.length > 1 ? 's' : ''} listed under Speakers.` : `Save it as layouts/${slug()}.json`;
+  $('dlgExport').showModal();
+});
+$('closeExp').addEventListener('click', () => $('dlgExport').close());
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('expText').value); $('copyMsg').textContent = 'Copied.'; }
+  catch { $('expText').select(); $('copyMsg').textContent = 'Copy was blocked; the text is selected, so press Ctrl/⌘+C.'; }
+});
+$('dl').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('expText').value], {type:'application/json'}));
+  a.download = slug() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('openImport').addEventListener('click', () => { $('impMsg').innerHTML = ''; $('dlgImport').showModal(); });
+$('closeImp').addEventListener('click', () => $('dlgImport').close());
+$('impFile').addEventListener('change', async () => { const f = $('impFile').files[0]; if (f) $('impText').value = await f.text(); });
+$('doImport').addEventListener('click', () => {
+  try {
+    const next = fromLayout(JSON.parse($('impText').value));
+    checkpoint(); S = next; sel = 0; render(); $('dlgImport').close(); $('impText').value = '';
+  } catch (err) { $('impMsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+});
+
+// ---- boot ----
+const ro = new ResizeObserver(() => draw());
+function start(d) {
+  S = d && d.S ? d.S : (() => { try { const v = JSON.parse(localStorage.getItem('dbap-layout-v1')); return v && v.speakers ? v : null; } catch { return null; } })() || fresh();
+  render();
+  ro.observe($('plan'));
+  window.claude?.hot?.snapshot?.(() => ({S}));
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
